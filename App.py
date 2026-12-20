@@ -3,11 +3,15 @@ import streamlit as st
 
 from workflow import (
     UserProfile,
+    RESEARCH_SECTOR,
+    ROADMAP_STAGE,
+    research_goal,
     run_full_workflow,
     evaluate_quiz,
     evaluate_interview
 )
 from links import show_links
+from roadmap_report import show_roadmap_report
 
 APP_NAME = "CareerPilot"
 APP_DESCRIPTION = (
@@ -107,7 +111,7 @@ st.markdown(f"""
 <div class="hero">
     <h1>🎯 {APP_NAME}</h1>
     <p>{APP_DESCRIPTION}</p>
-    <p>Discover Skills • Build Careers • Prepare for Jobs in Any Field</p>
+    <p>Discover Skills • Build Careers • Prepare for Jobs and Research</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -131,6 +135,7 @@ with st.sidebar:
     st.write("💡 Project Ideas")
     st.write("📺 Video Learning Links")
     st.write("🇵🇰 Pakistan JobMate")
+    st.write("🎓 Research and Fellowships")
     st.write("📝 Job and Apply Links")
     st.write("🧠 AI Quiz")
     st.write("🎤 Mock Interview")
@@ -149,7 +154,7 @@ col1, col2, col3 = st.columns(3)
 
 col1.metric("AI Workflow", "6 Stages")
 col2.metric("Fields", "All Fields")
-col3.metric("Job Sectors", "Private + Govt")
+col3.metric("Career Paths", "Jobs + Research")
 
 st.divider()
 
@@ -219,19 +224,21 @@ with st.form("profile_form"):
     with col2:
 
         career_goal = st.text_input(
-            "Career Goal / Target Job",
+            "Career Goal / Target Opportunity",
+            max_chars=240,
             placeholder=(
                 "e.g. AI Engineer, ASI Police, Civil Engineer, "
-                "CSS Officer, Doctor, School Teacher, Bank Officer"
+                "CSS Officer, Research Internship, PhD Fellowship"
             )
         )
 
         target_sector = st.selectbox(
-            "Preferred Job Sector",
+            "Preferred Sector",
             [
                 "Private Sector",
                 "Government Sector",
-                "Both Private and Government"
+                "Both Private and Government",
+                RESEARCH_SECTOR
             ]
         )
 
@@ -328,7 +335,10 @@ if submitted:
             else:
                 education = education_level
 
-            if custom_exam.strip():
+            if research_goal(career_goal, target_sector):
+                target_sector = RESEARCH_SECTOR
+                final_exam = "Not Applicable"
+            elif custom_exam.strip():
                 final_exam = custom_exam.strip()
             else:
                 final_exam = government_exam
@@ -390,10 +400,10 @@ if submitted:
                     f"Failed at: {result['failed_stage']}"
                 )
 
-        except Exception as error:
+        except Exception:
 
             st.error(
-                f"Application error: {error}"
+                "Unable to generate your plan. Please retry."
             )
 
 # =====================================
@@ -427,10 +437,13 @@ if result:
 
                 st.subheader(stage)
 
-                st.markdown(output)
+                if stage != ROADMAP_STAGE or not show_roadmap_report(
+                    result, st.session_state.profile
+                ):
+                    st.markdown(output)
 
                 st.download_button(
-                    "⬇️ Download Report",
+                    "⬇️ Download Markdown",
                     data=output,
                     file_name=stage.replace(" ", "_") + ".md",
                     mime="text/markdown",
@@ -508,10 +521,10 @@ if result and result["success"]:
 
             st.session_state.quiz_review = review
 
-        except Exception as error:
+        except Exception:
 
             st.error(
-                f"Quiz evaluation error: {error}"
+                "Unable to evaluate your quiz. Please retry."
             )
 
     if st.session_state.quiz_review:
@@ -571,10 +584,10 @@ if result and result["success"]:
 
                 st.session_state.interview_review = review
 
-            except Exception as error:
+            except Exception:
 
                 st.error(
-                    f"Interview error: {error}"
+                    "Unable to evaluate your interview. Please retry."
                 )
 
     if st.session_state.interview_review:
