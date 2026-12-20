@@ -54,32 +54,149 @@ STAGE: SKILL GAP ANALYSIS
     return call_ai(prompt)
 
 
+# New additions
+
+# Replacement for stage_roadmap() in workflow.py.
+# Copy this function into workflow.py in place of the existing function.
+# It uses json and the helpers already imported by workflow.py.
+
 def stage_roadmap(profile, context):
-    prompt = f"""
+    days = int(profile.days)
+    hours_per_day = int(profile.study_hours)
+    if days < 1 or hours_per_day < 1:
+        raise ValueError("Preparation days and daily study hours must be positive.")
+
+    # Python, not the model, calculates the exact calendar ranges and budgets.
+    schedule = []
+    for start in range(1, days + 1, 7):
+        end = min(start + 6, days)
+        schedule.append({
+            "week": len(schedule) + 1,
+            "start_day": start,
+            "end_day": end,
+            "max_hours": (end - start + 1) * hours_per_day,
+        })
+
+    base_prompt = f"""
 Student profile:
 {profile_text(profile)}
 {field_rule(profile)}
 
-Previous work:
+Previous planning and skill-gap analysis:
 {previous_context(context)}
 
 STAGE: LEARNING ROADMAP
-Create a realistic roadmap for {profile.days} days with
-{profile.study_hours} study hours per day.
-- Break it into weeks with daily or weekly topics.
-- Give the weak areas ("{profile.weak_areas}") the most time.
-- Add practice tasks, past-paper or mock-test practice (where the job
-  has a test), revision days and a final week plan.
-- Add 3 practical project ideas for the student's field (beginner,
-  intermediate, advanced). For each: what to build, which skills it
-  proves, and how to show it in a CV or interview.
-- Suggest the TYPE of free learning source for each topic (for example
-  YouTube lectures, free courses, official past papers). Do not write
-  links.
+Build a realistic preparation plan for the exact career goal. The following
+Python-calculated schedule is fixed; the maximum available hours are a cap,
+not an obligation to fill every hour:
+{json.dumps(schedule, ensure_ascii=False)}
+
+Use the student's existing skills, weak areas and earlier skill-gap analysis.
+Prioritize prerequisites before advanced topics, avoid repeating mastered
+material, and include practice, review, and a measurable checkpoint each week.
+Use short, specific tasks that can fit within the weekly budget. Keep the last
+week focused on consolidation and readiness; allow breaks and lighter days.
+If the time is insufficient, prioritize essentials and state what is deferred.
+Do not invent eligibility rules, job openings, or website links. Suggest the
+kind of free resource to search for. For non-project-based careers, suggest
+practice outputs or mock assessments instead of forced software projects.
+Provide three feasible project/practice ideas with a concrete deliverable and
+how each demonstrates readiness. Do not guarantee employment.
 {language_rule(profile)}
 """
-    return call_ai(prompt)
+    prompt = base_prompt + """
+Return ONLY a JSON object with these keys (keep key names in English):
+{
+  "weeks": [
+    {"week": 1, "goal": "...", "learn": "...", "practice": "...",
+     "checkpoint": "...", "resource_type": "..."}
+  ],
+  "projects": [
+    {"title": "...", "deliverable": "...", "evidence": "..."}
+  ],
+  "deferred": "What should wait until after this plan, or none."
+}
+Include exactly one item for each supplied week, in order. Include exactly
+three projects or practice outputs. Keep all text fields concise.
+"""
 
+    urdu = profile.language == "Urdu"
+    labels = {
+        "title": "ذاتی تعلیمی منصوبہ" if urdu else "Personalized Learning Roadmap",
+        "budget": "زیادہ سے زیادہ دستیاب وقت" if urdu else "Maximum available time",
+        "week": "ہفتہ" if urdu else "Week",
+        "days": "دن" if urdu else "Days",
+        "hours": "گھنٹے" if urdu else "hours",
+        "goal": "مقصد" if urdu else "Goal",
+        "learn": "سیکھیں" if urdu else "Learn",
+        "practice": "مشق" if urdu else "Practice",
+        "checkpoint": "پیش رفت کا معیار" if urdu else "Success checkpoint",
+        "resource_type": "تعلیمی وسائل" if urdu else "Resource to look for",
+        "projects": "عملی منصوبے اور مشقیں" if urdu else "Practical projects / practice outputs",
+        "deliverable": "نتیجہ" if urdu else "Deliverable",
+        "evidence": "مہارت کا ثبوت" if urdu else "Evidence of readiness",
+        "deferred": "بعد کے لیے" if urdu else "Defer until later",
+        "fallback": "تجویز کردہ منصوبہ (متن کی صورت میں)" if urdu else "Suggested plan (text fallback)",
+    }
+    header = (
+        f"## {labels['title']}\n\n"
+        f"**{labels['budget']}: {days * hours_per_day} {labels['hours']}**\n\n"
+    )
+
+    def checked_text(item, key):
+        value = item.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Missing roadmap field: {key}")
+        return value.strip()
+
+    raw = call_ai(prompt, json_mode=True)
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("Roadmap must be a JSON object.")
+        weeks = data.get("weeks")
+        projects = data.get("projects")
+        if not isinstance(weeks, list) or len(weeks) != len(schedule):
+            raise ValueError("Incorrect number of roadmap weeks.")
+        if not isinstance(projects, list) or len(projects) != 3:
+            raise ValueError("Incorrect number of practical outputs.")
+
+        lines = [header]
+        for slot, item in zip(schedule, weeks):
+            if not isinstance(item, dict) or item.get("week") != slot["week"]:
+                raise ValueError("Roadmap weeks are missing or out of order.")
+            lines.append(
+                f"### {labels['week']} {slot['week']} — {labels['days']} "
+                f"{slot['start_day']}–{slot['end_day']} "
+                f"({slot['max_hours']} {labels['hours']} max)"
+            )
+            for key in ("goal", "learn", "practice", "checkpoint", "resource_type"):
+                lines.append(f"- **{labels[key]}:** {checked_text(item, key)}")
+            lines.append("")
+
+        lines.append(f"## {labels['projects']}")
+        for i, item in enumerate(projects, 1):
+            if not isinstance(item, dict):
+                raise ValueError("Invalid project entry.")
+            lines.append(f"{i}. **{checked_text(item, 'title')}** — "
+                         f"{labels['deliverable']}: {checked_text(item, 'deliverable')}. "
+                         f"{labels['evidence']}: {checked_text(item, 'evidence')}")
+        lines.append(f"\n**{labels['deferred']}:** {checked_text(data, 'deferred')}")
+        return "\n".join(lines)
+    except (ValueError, TypeError, AttributeError):
+        # Preserve the existing text-based workflow when structured output fails.
+        # The fallback has a fixed calendar above the unvalidated AI text.
+        fallback_schedule = "\n".join(
+            f"- {labels['week']} {s['week']}: {labels['days']} "
+            f"{s['start_day']}–{s['end_day']}, {s['max_hours']} {labels['hours']} max"
+            for s in schedule
+        )
+        text = call_ai(base_prompt + "\nReturn a concise Markdown plan, not JSON.")
+        return header + fallback_schedule + f"\n\n## {labels['fallback']}\n\n" + text
+
+
+
+#Additions end here 
 
 def stage_jobmate(profile, context):
     prompt = f"""
