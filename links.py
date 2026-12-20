@@ -1,5 +1,6 @@
 import re
 import streamlit as st
+from workflow import RESEARCH_SECTOR
 from urllib.parse import quote_plus
 
 
@@ -130,13 +131,15 @@ def show_links(profile):
     weak_items = split_items(profile.weak_areas, 4)
     skill_items = split_items(profile.skills, 3)
 
+    research = profile.target_sector == RESEARCH_SECTOR
+
     # ---------- LEARN WITH VIDEOS ----------
 
     st.subheader("📺 Learn with Videos")
 
     st.link_button(
         "▶️ Full Roadmap: " + goal,
-        youtube(goal + " complete roadmap Pakistan")
+        youtube(goal + (" preparation roadmap" if research else " complete roadmap Pakistan"))
     )
 
     st.link_button(
@@ -192,6 +195,17 @@ def show_links(profile):
         "🐙 Example Projects on GitHub: " + goal,
         github_search(goal + " project")
     )
+
+    if research:
+        st.subheader("🎓 Research opportunities and applications")
+        st.link_button("Explore papers", "https://scholar.google.com/scholar?q=" + quote_plus(goal))
+        st.link_button("Find labs and supervisors", google(goal + " university lab faculty research"))
+        st.link_button("Find calls for applications", google(goal + " university funding eligibility application"))
+        st.caption(
+            "These are search links. Verify eligibility, deadlines, references and "
+            "funding on each university or fellowship website."
+        )
+        return
 
     # ---------- FIND JOBS ----------
 
